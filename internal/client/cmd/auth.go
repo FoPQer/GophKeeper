@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 )
@@ -43,9 +44,21 @@ var loginCmd = &cobra.Command{
 		if err = saveToken(token); err != nil {
 			return fmt.Errorf("save token: %w", err)
 		}
-		fmt.Println("Logged in. Token saved.")
+		apiClient.SetToken(token)
+		syncOnLogin()
 		return nil
 	},
+}
+
+// syncOnLogin fetches the full secret list from the server and reports the count.
+// A sync failure is non-fatal: the user is still logged in with a valid token.
+func syncOnLogin() {
+	secrets, err := apiClient.ListSecrets(time.Time{})
+	if err != nil {
+		fmt.Printf("Logged in. Token saved. (sync failed: %v)\n", err)
+		return
+	}
+	fmt.Printf("Logged in. Token saved. Synced %d secret(s).\n", len(secrets))
 }
 
 func init() {
