@@ -1,0 +1,376 @@
+basePath: /api/v1
+definitions:
+  echo.HTTPError:
+    properties:
+      message: {}
+    type: object
+  github_com_FopQer_GophKeeper_internal_domain.SecretType:
+    enum:
+    - login_password
+    - text
+    - binary
+    - card
+    type: string
+    x-enum-varnames:
+    - SecretTypeLoginPassword
+    - SecretTypeText
+    - SecretTypeBinary
+    - SecretTypeCard
+  internal_handler.authResponse:
+    properties:
+      token:
+        description: Token is a signed JWT valid for 24 hours.
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        type: string
+    type: object
+  internal_handler.createSecretRequest:
+    properties:
+      data:
+        description: Data is the secret payload (base64-encoded in JSON).
+        items:
+          type: integer
+        type: array
+      metadata:
+        description: Metadata is arbitrary plaintext metadata.
+        example: created for CI
+        type: string
+      name:
+        description: Name is the secret name (required).
+        example: GitHub token
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/github_com_FopQer_GophKeeper_internal_domain.SecretType'
+        description: 'Type is the secret kind: login_password, text, binary, or bank_card.'
+        example: text
+    type: object
+  internal_handler.registerRequest:
+    properties:
+      login:
+        description: Login is the unique user login.
+        example: alice
+        type: string
+      password:
+        description: Password is the user password (at least one character).
+        example: s3cr3t
+        type: string
+    type: object
+  internal_handler.secretResponse:
+    properties:
+      created_at:
+        description: CreatedAt is the creation time (RFC3339).
+        type: string
+      data:
+        description: Data is the secret payload (base64-encoded in JSON).
+        items:
+          type: integer
+        type: array
+      id:
+        description: ID is the unique secret identifier.
+        example: 550e8400-e29b-41d4-a716-446655440000
+        type: string
+      metadata:
+        description: Metadata is arbitrary plaintext metadata.
+        example: created for CI
+        type: string
+      name:
+        description: Name is the secret name.
+        example: GitHub token
+        type: string
+      type:
+        allOf:
+        - $ref: '#/definitions/github_com_FopQer_GophKeeper_internal_domain.SecretType'
+        description: Type is the secret kind.
+        example: text
+      updated_at:
+        description: UpdatedAt is the time of the last update (RFC3339).
+        type: string
+      version:
+        description: Version is a monotonically increasing counter incremented on
+          every update.
+        example: 1
+        type: integer
+    type: object
+  internal_handler.updateSecretRequest:
+    properties:
+      data:
+        description: Data is the new secret payload.
+        items:
+          type: integer
+        type: array
+      metadata:
+        description: Metadata is the updated metadata.
+        example: rotated 2026-01
+        type: string
+      name:
+        description: Name is the new secret name.
+        example: GitHub token v2
+        type: string
+    type: object
+host: localhost:8080
+info:
+  contact:
+    name: GophKeeper
+    url: https://github.com/FopQer/GophKeeper
+  description: 'Private data manager: storage, encryption, and synchronisation of
+    secrets between clients.'
+  title: GophKeeper API
+  version: "1.0"
+paths:
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: Validates credentials and returns a JWT token.
+      parameters:
+      - description: Credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.registerRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Token issued
+          schema:
+            $ref: '#/definitions/internal_handler.authResponse'
+        "400":
+          description: Malformed request body
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Invalid login or password
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      summary: Authenticate a user
+      tags:
+      - auth
+  /auth/register:
+    post:
+      consumes:
+      - application/json
+      description: Creates an account and returns a JWT token. The login must be unique.
+      parameters:
+      - description: Credentials
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.registerRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Token issued
+          schema:
+            $ref: '#/definitions/internal_handler.authResponse'
+        "400":
+          description: Empty fields
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "409":
+          description: Login already taken
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      summary: Register a new user
+      tags:
+      - auth
+  /secrets:
+    get:
+      description: Returns all secrets for the authenticated user. The optional since
+        parameter enables incremental sync by returning only secrets updated after
+        the given timestamp.
+      parameters:
+      - description: Return only secrets updated after this moment (RFC3339)
+        example: '"2026-01-01T00:00:00Z"'
+        in: query
+        name: since
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Secret list
+          schema:
+            items:
+              $ref: '#/definitions/internal_handler.secretResponse'
+            type: array
+        "400":
+          description: Invalid since format
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      security:
+      - BearerAuth: []
+      summary: List secrets
+      tags:
+      - secrets
+    post:
+      consumes:
+      - application/json
+      description: Creates a new encrypted secret for the authenticated user.
+      parameters:
+      - description: Secret data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.createSecretRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Secret created
+          schema:
+            $ref: '#/definitions/internal_handler.secretResponse'
+        "400":
+          description: Malformed body or missing required fields
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      security:
+      - BearerAuth: []
+      summary: Create a secret
+      tags:
+      - secrets
+  /secrets/{id}:
+    delete:
+      description: Permanently deletes a user's secret.
+      parameters:
+      - description: Secret UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      responses:
+        "204":
+          description: Deleted
+        "400":
+          description: Invalid UUID
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "404":
+          description: Secret not found
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      security:
+      - BearerAuth: []
+      summary: Delete a secret
+      tags:
+      - secrets
+    get:
+      description: Returns the decrypted secret belonging to the authenticated user.
+      parameters:
+      - description: Secret UUID
+        example: '"550e8400-e29b-41d4-a716-446655440000"'
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Secret data
+          schema:
+            $ref: '#/definitions/internal_handler.secretResponse'
+        "400":
+          description: Invalid UUID
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "404":
+          description: Secret not found
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      security:
+      - BearerAuth: []
+      summary: Get a secret by ID
+      tags:
+      - secrets
+    put:
+      consumes:
+      - application/json
+      description: Updates secret contents. The version counter is incremented automatically.
+      parameters:
+      - description: Secret UUID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New secret data
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/internal_handler.updateSecretRequest'
+      responses:
+        "204":
+          description: Updated
+        "400":
+          description: Malformed request
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "401":
+          description: Authentication required
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "404":
+          description: Secret not found
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+        "500":
+          description: Internal error
+          schema:
+            $ref: '#/definitions/echo.HTTPError'
+      security:
+      - BearerAuth: []
+      summary: Update a secret
+      tags:
+      - secrets
+securityDefinitions:
+  BearerAuth:
+    description: 'JWT token in the format: Bearer <token>'
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"
