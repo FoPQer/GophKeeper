@@ -33,6 +33,11 @@ func (h *Handler) RequireAuth(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // userIDFrom extracts the authenticated user UUID from the request context.
-func userIDFrom(c echo.Context) uuid.UUID {
-	return c.Get(string(userIDKey)).(uuid.UUID)
+// Returns an internal server error if the value is missing (indicates a missing RequireAuth middleware).
+func userIDFrom(c echo.Context) (uuid.UUID, error) {
+	id, ok := c.Get(string(userIDKey)).(uuid.UUID)
+	if !ok {
+		return uuid.Nil, echo.NewHTTPError(http.StatusInternalServerError, "missing user context")
+	}
+	return id, nil
 }

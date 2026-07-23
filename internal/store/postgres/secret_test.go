@@ -109,9 +109,12 @@ func TestSecretStoreList(t *testing.T) {
 			AddRow(id1, userID, domain.SecretTypeText, "a", "", []byte("enc1"), 1, now, now).
 			AddRow(id2, userID, domain.SecretTypeCard, "b", "", []byte("enc2"), 2, now, now))
 
-	list, err := store.List(context.Background(), userID, time.Time{})
-	if err != nil {
-		t.Fatalf("List: %v", err)
+	var list []*domain.Secret
+	for sec, err := range store.List(context.Background(), userID, time.Time{}) {
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		list = append(list, sec)
 	}
 	if len(list) != 2 {
 		t.Fatalf("len: got %d, want 2", len(list))
@@ -132,9 +135,12 @@ func TestSecretStoreListEmpty(t *testing.T) {
 			"id", "user_id", "type", "name", "metadata", "data", "version", "updated_at", "created_at",
 		}))
 
-	list, err := store.List(context.Background(), userID, time.Time{})
-	if err != nil {
-		t.Fatalf("List: %v", err)
+	var list []*domain.Secret
+	for sec, err := range store.List(context.Background(), userID, time.Time{}) {
+		if err != nil {
+			t.Fatalf("List: %v", err)
+		}
+		list = append(list, sec)
 	}
 	if len(list) != 0 {
 		t.Fatalf("expected empty list, got %d", len(list))

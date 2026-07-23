@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"iter"
 	"testing"
 	"time"
 
@@ -18,7 +19,7 @@ var masterKey = bytes.Repeat([]byte{0x22}, 32)
 type mockSecretRepo struct {
 	createFn  func(ctx context.Context, s *domain.Secret) error
 	getByIDFn func(ctx context.Context, id, userID uuid.UUID) (*domain.Secret, error)
-	listFn    func(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error)
+	listFn    func(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error]
 	updateFn  func(ctx context.Context, s *domain.Secret) error
 	deleteFn  func(ctx context.Context, id, userID uuid.UUID) error
 }
@@ -41,11 +42,11 @@ func (m *mockSecretRepo) GetByID(ctx context.Context, id, userID uuid.UUID) (*do
 	return nil, domain.ErrNotFound
 }
 
-func (m *mockSecretRepo) List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error) {
+func (m *mockSecretRepo) List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error] {
 	if m.listFn != nil {
 		return m.listFn(ctx, userID, since)
 	}
-	return nil, nil
+	return func(yield func(*domain.Secret, error) bool) {}
 }
 
 func (m *mockSecretRepo) Update(ctx context.Context, s *domain.Secret) error {
@@ -64,6 +65,18 @@ func (m *mockSecretRepo) Delete(ctx context.Context, id, userID uuid.UUID) error
 
 func newService(repo *mockSecretRepo) *secret.Service {
 	return secret.New(repo, masterKey)
+}
+
+// collectList drains a List iterator into a slice, returning the first error encountered.
+func collectList(seq iter.Seq2[*domain.Secret, error]) ([]*domain.Secret, error) {
+	var result []*domain.Secret
+	for sec, err := range seq {
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, sec)
+	}
+	return result, nil
 }
 
 func TestCreateEncryptsData(t *testing.T) {
@@ -156,14 +169,21 @@ func TestListDecryptsAll(t *testing.T) {
 	id1, _ := svc.Create(context.Background(), userID, domain.SecretTypeText, "a", "", plain1)
 	id2, _ := svc.Create(context.Background(), userID, domain.SecretTypeText, "b", "", plain2)
 
-	repo.listFn = func(_ context.Context, _ uuid.UUID, _ time.Time) ([]*domain.Secret, error) {
-		return []*domain.Secret{
+	repo.listFn = func(_ context.Context, _ uuid.UUID, _ time.Time) iter.Seq2[*domain.Secret, error] {
+		items := []*domain.Secret{
 			{ID: id1.ID, UserID: userID, Data: enc1},
 			{ID: id2.ID, UserID: userID, Data: enc2},
-		}, nil
+		}
+		return func(yield func(*domain.Secret, error) bool) {
+			for _, s := range items {
+				if !yield(s, nil) {
+					return
+				}
+			}
+		}
 	}
 
-	list, err := svc.List(context.Background(), userID, time.Time{})
+	list, err := collectList(svc.List(context.Background(), userID, time.Time{}))
 	if err != nil {
 		t.Fatalf("List: %v", err)
 	}

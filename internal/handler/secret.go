@@ -87,7 +87,11 @@ func (h *Handler) CreateSecret(c echo.Context) error {
 	if req.Name == "" || req.Type == "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "name and type required")
 	}
-	sec, err := h.secrets.Create(c.Request().Context(), userIDFrom(c), req.Type, req.Name, req.Metadata, req.Data)
+	userID, err := userIDFrom(c)
+	if err != nil {
+		return err
+	}
+	sec, err := h.secrets.Create(c.Request().Context(), userID, req.Type, req.Name, req.Metadata, req.Data)
 	if err != nil {
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
@@ -116,13 +120,16 @@ func (h *Handler) ListSecrets(c echo.Context) error {
 		}
 		since = t
 	}
-	secrets, err := h.secrets.List(c.Request().Context(), userIDFrom(c), since)
+	userID, err := userIDFrom(c)
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		return err
 	}
-	resp := make([]secretResponse, 0, len(secrets))
-	for _, s := range secrets {
-		resp = append(resp, toResponse(s))
+	resp := make([]secretResponse, 0)
+	for sec, err := range h.secrets.List(c.Request().Context(), userID, since) {
+		if err != nil {
+			return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
+		}
+		resp = append(resp, toResponse(sec))
 	}
 	return c.JSON(http.StatusOK, resp)
 }
@@ -146,7 +153,11 @@ func (h *Handler) GetSecret(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
 	}
-	sec, err := h.secrets.GetByID(c.Request().Context(), id, userIDFrom(c))
+	userID, err := userIDFrom(c)
+	if err != nil {
+		return err
+	}
+	sec, err := h.secrets.GetByID(c.Request().Context(), id, userID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return echo.NewHTTPError(http.StatusNotFound, "secret not found")
 	}
@@ -180,11 +191,14 @@ func (h *Handler) UpdateSecret(c echo.Context) error {
 	if err = c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid body")
 	}
-	err = h.secrets.Update(c.Request().Context(), id, userIDFrom(c), req.Name, req.Metadata, req.Data)
-	if errors.Is(err, domain.ErrNotFound) {
-		return echo.NewHTTPError(http.StatusNotFound, "secret not found")
-	}
+	userID, err := userIDFrom(c)
 	if err != nil {
+		return err
+	}
+	if err = h.secrets.Update(c.Request().Context(), id, userID, req.Name, req.Metadata, req.Data); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "secret not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -208,11 +222,14 @@ func (h *Handler) DeleteSecret(c echo.Context) error {
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid id")
 	}
-	err = h.secrets.Delete(c.Request().Context(), id, userIDFrom(c))
-	if errors.Is(err, domain.ErrNotFound) {
-		return echo.NewHTTPError(http.StatusNotFound, "secret not found")
-	}
+	userID, err := userIDFrom(c)
 	if err != nil {
+		return err
+	}
+	if err = h.secrets.Delete(c.Request().Context(), id, userID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusNotFound, "secret not found")
+		}
 		return echo.NewHTTPError(http.StatusInternalServerError, err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -71,8 +72,8 @@ func TestCreateSecretMissingFields(t *testing.T) {
 
 func TestListSecretsEmpty(t *testing.T) {
 	sec := &mockSecretService{
-		listFn: func(_ context.Context, _ uuid.UUID, _ time.Time) ([]*domain.Secret, error) {
-			return []*domain.Secret{}, nil
+		listFn: func(_ context.Context, _ uuid.UUID, _ time.Time) iter.Seq2[*domain.Secret, error] {
+			return func(yield func(*domain.Secret, error) bool) {}
 		},
 	}
 	e := newEcho()
@@ -93,9 +94,9 @@ func TestListSecretsEmpty(t *testing.T) {
 func TestListSecretsWithSince(t *testing.T) {
 	var gotSince time.Time
 	sec := &mockSecretService{
-		listFn: func(_ context.Context, _ uuid.UUID, since time.Time) ([]*domain.Secret, error) {
+		listFn: func(_ context.Context, _ uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error] {
 			gotSince = since
-			return nil, nil
+			return func(yield func(*domain.Secret, error) bool) {}
 		},
 	}
 	e := newEcho()

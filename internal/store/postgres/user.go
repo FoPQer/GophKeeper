@@ -60,11 +60,8 @@ func (s *UserStore) GetByLogin(ctx context.Context, login string) (*domain.User,
 		`SELECT id, login, password_hash, created_at FROM users WHERE login = $1`,
 		login,
 	).Scan(&u.ID, &u.Login, &u.PasswordHash, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("UserStore.GetByLogin: %w", err)
+		return nil, fmt.Errorf("UserStore.GetByLogin: %w", mapNoRows(err))
 	}
 	return u, nil
 }
@@ -76,11 +73,8 @@ func (s *UserStore) GetByID(ctx context.Context, id uuid.UUID) (*domain.User, er
 		`SELECT id, login, password_hash, created_at FROM users WHERE id = $1`,
 		id,
 	).Scan(&u.ID, &u.Login, &u.PasswordHash, &u.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("UserStore.GetByID: %w", err)
+		return nil, fmt.Errorf("UserStore.GetByID: %w", mapNoRows(err))
 	}
 	return u, nil
 }

@@ -2,13 +2,12 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"iter"
 	"time"
 
 	"github.com/FopQer/GophKeeper/internal/domain"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -51,39 +50,43 @@ func (s *SecretStore) GetByID(ctx context.Context, id, userID uuid.UUID) (*domai
 		id, userID,
 	).Scan(&sec.ID, &sec.UserID, &sec.Type, &sec.Name, &sec.Metadata,
 		&sec.Data, &sec.Version, &sec.UpdatedAt, &sec.CreatedAt)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, domain.ErrNotFound
-	}
 	if err != nil {
-		return nil, fmt.Errorf("SecretStore.GetByID: %w", err)
+		return nil, fmt.Errorf("SecretStore.GetByID: %w", mapNoRows(err))
 	}
 	return sec, nil
 }
 
-// List returns all secrets for a user updated no earlier than since.
-// Pass time.Time{} to return all secrets.
-func (s *SecretStore) List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error) {
-	rows, err := s.db.Query(ctx,
-		`SELECT id, user_id, type, name, metadata, data, version, updated_at, created_at
-		 FROM secrets WHERE user_id = $1 AND updated_at >= $2
-		 ORDER BY updated_at ASC`,
-		userID, since,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("SecretStore.List: %w", err)
-	}
-	defer rows.Close()
-
-	var result []*domain.Secret
-	for rows.Next() {
-		sec := &domain.Secret{}
-		if err = rows.Scan(&sec.ID, &sec.UserID, &sec.Type, &sec.Name, &sec.Metadata,
-			&sec.Data, &sec.Version, &sec.UpdatedAt, &sec.CreatedAt); err != nil {
-			return nil, fmt.Errorf("SecretStore.List scan: %w", err)
+// List returns an iterator over secrets for a user updated no earlier than since.
+// Pass time.Time{} to iterate over all secrets.
+// The iterator yields each secret or a non-nil error; callers must stop on error.
+func (s *SecretStore) List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error] {
+	return func(yield func(*domain.Secret, error) bool) {
+		rows, err := s.db.Query(ctx,
+			`SELECT id, user_id, type, name, metadata, data, version, updated_at, created_at
+			 FROM secrets WHERE user_id = $1 AND updated_at >= $2
+			 ORDER BY updated_at ASC`,
+			userID, since,
+		)
+		if err != nil {
+			yield(nil, fmt.Errorf("SecretStore.List: %w", err))
+			return
 		}
-		result = append(result, sec)
+		defer rows.Close()
+		for rows.Next() {
+			sec := &domain.Secret{}
+			if err = rows.Scan(&sec.ID, &sec.UserID, &sec.Type, &sec.Name, &sec.Metadata,
+				&sec.Data, &sec.Version, &sec.UpdatedAt, &sec.CreatedAt); err != nil {
+				yield(nil, fmt.Errorf("SecretStore.List scan: %w", err))
+				return
+			}
+			if !yield(sec, nil) {
+				return
+			}
+		}
+		if err = rows.Err(); err != nil {
+			yield(nil, fmt.Errorf("SecretStore.List rows: %w", err))
+		}
 	}
-	return result, rows.Err()
 }
 
 // Update updates secret fields and increments the version.

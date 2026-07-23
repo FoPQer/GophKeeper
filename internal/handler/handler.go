@@ -3,6 +3,7 @@ package handler
 
 import (
 	"context"
+	"iter"
 	"time"
 
 	"github.com/FopQer/GophKeeper/internal/domain"
@@ -19,7 +20,7 @@ type authService interface {
 type secretService interface {
 	Create(ctx context.Context, userID uuid.UUID, typ domain.SecretType, name, metadata string, data []byte) (*domain.Secret, error)
 	GetByID(ctx context.Context, id, userID uuid.UUID) (*domain.Secret, error)
-	List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error)
+	List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error]
 	Update(ctx context.Context, id, userID uuid.UUID, name, metadata string, data []byte) error
 	Delete(ctx context.Context, id, userID uuid.UUID) error
 }

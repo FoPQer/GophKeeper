@@ -4,6 +4,7 @@ package secret
 import (
 	"context"
 	"fmt"
+	"iter"
 	"time"
 
 	"github.com/FopQer/GophKeeper/internal/domain"
@@ -17,8 +18,8 @@ type Repository interface {
 	Create(ctx context.Context, s *domain.Secret) error
 	// GetByID returns a secret by ID, verifying ownership.
 	GetByID(ctx context.Context, id, userID uuid.UUID) (*domain.Secret, error)
-	// List returns all secrets for a user updated no earlier than since.
-	List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error)
+	// List returns an iterator over secrets for a user updated no earlier than since.
+	List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error]
 	// Update updates secret fields and increments the version.
 	Update(ctx context.Context, s *domain.Secret) error
 	// Delete deletes a user's secret by ID.
@@ -72,20 +73,26 @@ func (s *Service) GetByID(ctx context.Context, id, userID uuid.UUID) (*domain.Se
 	return sec, nil
 }
 
-// List returns the user's secrets with decrypted data.
-// since is used for incremental sync; pass time.Time{} to return all secrets.
-func (s *Service) List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error) {
-	secrets, err := s.secrets.List(ctx, userID, since)
-	if err != nil {
-		return nil, err
-	}
-	for _, sec := range secrets {
-		sec.Data, err = s.decrypt(userID, sec.Data)
-		if err != nil {
-			return nil, fmt.Errorf("decrypt secret %s: %w", sec.ID, err)
+// List returns an iterator over the user's secrets with decrypted data.
+// since is used for incremental sync; pass time.Time{} to iterate over all secrets.
+// Decryption is applied in-flight as secrets are consumed from the store iterator.
+func (s *Service) List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error] {
+	return func(yield func(*domain.Secret, error) bool) {
+		for sec, err := range s.secrets.List(ctx, userID, since) {
+			if err != nil {
+				yield(nil, err)
+				return
+			}
+			sec.Data, err = s.decrypt(userID, sec.Data)
+			if err != nil {
+				yield(nil, fmt.Errorf("decrypt secret %s: %w", sec.ID, err))
+				return
+			}
+			if !yield(sec, nil) {
+				return
+			}
 		}
 	}
-	return secrets, nil
 }
 
 // Update encrypts new data and updates the secret.

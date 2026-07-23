@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"iter"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,7 +43,7 @@ func (m *mockAuthService) Login(ctx context.Context, login, password string) (st
 type mockSecretService struct {
 	createFn  func(ctx context.Context, userID uuid.UUID, typ domain.SecretType, name, meta string, data []byte) (*domain.Secret, error)
 	getByIDFn func(ctx context.Context, id, userID uuid.UUID) (*domain.Secret, error)
-	listFn    func(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error)
+	listFn    func(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error]
 	updateFn  func(ctx context.Context, id, userID uuid.UUID, name, meta string, data []byte) error
 	deleteFn  func(ctx context.Context, id, userID uuid.UUID) error
 }
@@ -61,11 +62,11 @@ func (m *mockSecretService) GetByID(ctx context.Context, id, userID uuid.UUID) (
 	return nil, domain.ErrNotFound
 }
 
-func (m *mockSecretService) List(ctx context.Context, userID uuid.UUID, since time.Time) ([]*domain.Secret, error) {
+func (m *mockSecretService) List(ctx context.Context, userID uuid.UUID, since time.Time) iter.Seq2[*domain.Secret, error] {
 	if m.listFn != nil {
 		return m.listFn(ctx, userID, since)
 	}
-	return nil, nil
+	return func(yield func(*domain.Secret, error) bool) {}
 }
 
 func (m *mockSecretService) Update(ctx context.Context, id, userID uuid.UUID, name, meta string, data []byte) error {
